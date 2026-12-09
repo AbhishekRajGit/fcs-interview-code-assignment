@@ -25,6 +25,10 @@ jobs:
           java-version: '21'
           cache: maven
 
+      - name: Configure Testcontainers Docker API
+        run: |
+          echo "api.version=1.44" >> ~/.docker-java.properties
+
       - name: Run Maven tests and JaCoCo coverage
         working-directory: java-assignment
         run: |
