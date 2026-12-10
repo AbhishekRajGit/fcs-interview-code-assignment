@@ -4,20 +4,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.quarkus.panache.common.Sort;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
 import jakarta.transaction.Status;
 import jakarta.transaction.Synchronization;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 import jakarta.transaction.Transactional;
-import jakarta.ws.rs.Consumes;
-import jakarta.ws.rs.DELETE;
-import jakarta.ws.rs.GET;
-import jakarta.ws.rs.PATCH;
-import jakarta.ws.rs.POST;
-import jakarta.ws.rs.PUT;
-import jakarta.ws.rs.Path;
-import jakarta.ws.rs.Produces;
-import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import jakarta.ws.rs.ext.Provider;
@@ -30,12 +24,10 @@ import org.jboss.logging.Logger;
 @Consumes("application/json")
 public class StoreResource {
 
-  @Inject LegacyStoreManagerGateway legacyStoreManagerGateway;
-
   @Inject
-  TransactionSynchronizationRegistry transactionSynchronizationRegistry;
+  Event<StoreChangedEvent> storeChangedEvents;
 
-  private static final Logger LOGGER = Logger.getLogger(StoreResource.class.getName());
+  private static final Logger LOGGER = Logger.getLogger(StoreResource.class);
 
   @GET
   public List<Store> get() {
@@ -44,127 +36,123 @@ public class StoreResource {
 
   @GET
   @Path("{id}")
-  public Store getSingle(Long id) {
-    Store entity = Store.findById(id);
-    if (entity == null) {
-      throw new WebApplicationException("Store with id of " + id + " does not exist.", 404);
-    }
-    return entity;
+  public Store getSingle(@PathParam("id") Long id) {
+    return findStore(id);
   }
 
   @POST
   @Transactional
   public Response create(Store store) {
+    if (store == null) {
+      throw new WebApplicationException("Store request body is required.", 400);
+    }
     if (store.id != null) {
       throw new WebApplicationException("Id was invalidly set on request.", 422);
     }
+    if (store.name == null || store.name.isBlank()) {
+      throw new WebApplicationException("Store Name is required.", 422);
+    }
 
     store.persist();
-
-    synchronizeAfterCommit(() -> legacyStoreManagerGateway.createStoreOnLegacySystem(store));
-
-    return Response.ok(store).status(201).build();
+    storeChangedEvents.fire(new StoreChangedEvent(
+            StoreChangedEvent.Operation.CREATED, StoreSnapshot.from(store)));
+    return Response.status(Response.Status.CREATED).entity(store).build();
   }
 
+
   @PUT
-  @Path("{id}")
+  @Path("/{id}")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
   @Transactional
-  public Store update(Long id, Store updatedStore) {
-    if (updatedStore.name == null) {
-      throw new WebApplicationException("Store Name was not set on request.", 422);
+  public Store update(@PathParam("id") Long id, Store updatedStore) {
+
+    if (updatedStore == null || updatedStore.name == null
+            || updatedStore.name.isBlank()) {
+      throw new WebApplicationException(
+              "Store Name was not set on request.", 422);
     }
 
-    Store entity = Store.findById(id);
-
-    if (entity == null) {
-      throw new WebApplicationException("Store with id of " + id + " does not exist.", 404);
-    }
+    Store entity = findStore(id);
 
     entity.name = updatedStore.name;
-    entity.quantityProductsInStock = updatedStore.quantityProductsInStock;
+    entity.quantityProductsInStock =
+            updatedStore.quantityProductsInStock;
 
-    synchronizeAfterCommit(() -> legacyStoreManagerGateway.updateStoreOnLegacySystem(entity));
+    storeChangedEvents.fire(
+            new StoreChangedEvent(
+                    StoreChangedEvent.Operation.UPDATED,
+                    StoreSnapshot.from(entity)
+            )
+    );
 
     return entity;
   }
 
+
   @PATCH
   @Path("{id}")
   @Transactional
-  public Store patch(Long id, Store updatedStore) {
-    if (updatedStore == null || (updatedStore.name == null && updatedStore.quantityProductsInStock == 0)) {
+  public Store patch(@PathParam("id") Long id, StorePatchRequest request) {
+    if (request == null || (request.name == null && request.quantityProductsInStock == null)) {
       throw new WebApplicationException("At least one Store field must be provided.", 422);
     }
-
-    Store entity = Store.findById(id);
-
-    if (entity == null) {
-      throw new WebApplicationException("Store with id of " + id + " does not exist.", 404);
+    if (request.name != null && request.name.isBlank()) {
+      throw new WebApplicationException("Store Name cannot be blank.", 422);
     }
 
-    if (updatedStore.name != null) {
-      entity.name = updatedStore.name;
+    Store entity = findStore(id);
+    if (request.name != null) {
+      entity.name = request.name;
     }
-
-    if (updatedStore.quantityProductsInStock != 0) {
-      entity.quantityProductsInStock = updatedStore.quantityProductsInStock;
+    if (request.quantityProductsInStock != null) {
+      if (request.quantityProductsInStock < 0) {
+        throw new WebApplicationException("Stock quantity cannot be negative.", 422);
+      }
+      entity.quantityProductsInStock = request.quantityProductsInStock;
     }
-
-    synchronizeAfterCommit(() -> legacyStoreManagerGateway.updateStoreOnLegacySystem(entity));
-
+    storeChangedEvents.fire(new StoreChangedEvent(
+            StoreChangedEvent.Operation.UPDATED, StoreSnapshot.from(entity)));
     return entity;
   }
 
   @DELETE
   @Path("{id}")
   @Transactional
-  public Response delete(Long id) {
+  public Response delete(@PathParam("id") Long id) {
+    Store entity = findStore(id);
+    StoreSnapshot snapshot = StoreSnapshot.from(entity);
+    entity.delete();
+    storeChangedEvents.fire(new StoreChangedEvent(StoreChangedEvent.Operation.DELETED, snapshot));
+    return Response.noContent().build();
+  }
+
+  private Store findStore(Long id) {
     Store entity = Store.findById(id);
     if (entity == null) {
       throw new WebApplicationException("Store with id of " + id + " does not exist.", 404);
     }
-    entity.delete();
-    return Response.status(204).build();
+    return entity;
   }
 
-
-  /** Executes the legacy side effect only after the enclosing database transaction commits. */
-  private void synchronizeAfterCommit(Runnable action) {
-    transactionSynchronizationRegistry.registerInterposedSynchronization(new Synchronization() {
-      @Override
-      public void beforeCompletion() {}
-
-      @Override
-      public void afterCompletion(int status) {
-        if (status == Status.STATUS_COMMITTED) {
-          action.run();
-        }
-      }
-    });
+  public static class StorePatchRequest {
+    public String name;
+    public Integer quantityProductsInStock;
   }
 
   @Provider
   public static class ErrorMapper implements ExceptionMapper<Exception> {
-
     @Inject ObjectMapper objectMapper;
 
     @Override
     public Response toResponse(Exception exception) {
       LOGGER.error("Failed to handle request", exception);
-
-      int code = 500;
-      if (exception instanceof WebApplicationException) {
-        code = ((WebApplicationException) exception).getResponse().getStatus();
-      }
-
+      int code = exception instanceof WebApplicationException
+              ? ((WebApplicationException) exception).getResponse().getStatus() : 500;
       ObjectNode exceptionJson = objectMapper.createObjectNode();
       exceptionJson.put("exceptionType", exception.getClass().getName());
       exceptionJson.put("code", code);
-
-      if (exception.getMessage() != null) {
-        exceptionJson.put("error", exception.getMessage());
-      }
-
+      if (exception.getMessage() != null) exceptionJson.put("error", exception.getMessage());
       return Response.status(code).entity(exceptionJson).build();
     }
   }

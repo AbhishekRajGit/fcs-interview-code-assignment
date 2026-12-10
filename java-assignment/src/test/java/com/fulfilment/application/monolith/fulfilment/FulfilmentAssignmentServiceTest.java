@@ -1,5 +1,8 @@
 package com.fulfilment.application.monolith.fulfilment;
 
+import com.fulfilment.application.monolith.fulfilment.adapter.out.persistence.FulfilmentAssignmentEntity;
+import com.fulfilment.application.monolith.fulfilment.application.FulfilmentAssignmentService;
+import com.fulfilment.application.monolith.fulfilment.domain.model.FulfilmentAssignment;
 import com.fulfilment.application.monolith.products.Product;
 import com.fulfilment.application.monolith.stores.Store;
 import com.fulfilment.application.monolith.warehouses.adapters.database.DbWarehouse;
@@ -55,7 +58,7 @@ public class FulfilmentAssignmentServiceTest {
     private void createExistingAssignment(
             Product product, Store store, DbWarehouse warehouse) {
 
-        FulfilmentAssignment assignment = new FulfilmentAssignment();
+        FulfilmentAssignmentEntity assignment = new FulfilmentAssignmentEntity();
         assignment.product = product;
         assignment.store = store;
         assignment.warehouse = warehouse;
@@ -83,10 +86,10 @@ public class FulfilmentAssignmentServiceTest {
                 product.id, store.id, warehouse.businessUnitCode);
 
         assertNotNull(result);
-        assertNotNull(result.id);
-        assertEquals(product.id, result.product.id);
-        assertEquals(store.id, result.store.id);
-        assertEquals(warehouse.id, result.warehouse.id);
+        assertNotNull(result);
+        assertEquals(product.id, result.product().id());
+        assertEquals(store.id, result.store().id());
+        assertEquals(warehouse.id, result.warehouse().id());
     }
 
     @Test
@@ -205,7 +208,7 @@ public class FulfilmentAssignmentServiceTest {
         var result = service.listForStore(store.id);
 
         assertEquals(1, result.size());
-        assertEquals(store.id, result.get(0).store.id);
+        assertEquals(store.id, result.get(0).store().id());
     }
     @Test
     @TestTransaction
@@ -222,7 +225,7 @@ public class FulfilmentAssignmentServiceTest {
                 product.id, store.id, second.businessUnitCode);
 
         assertNotNull(result);
-        assertEquals(second.id, result.warehouse.id);
+        assertEquals(second.id, result.warehouse().id());
     }
 
     @Test
@@ -240,7 +243,7 @@ public class FulfilmentAssignmentServiceTest {
                 newProduct.id, store.id, third.businessUnitCode);
 
         assertNotNull(result);
-        assertEquals(third.id, result.warehouse.id);
+        assertEquals(third.id, result.warehouse().id());
     }
 
     @Test
@@ -259,7 +262,7 @@ public class FulfilmentAssignmentServiceTest {
                 fifthProduct.id, store.id, warehouse.businessUnitCode);
 
         assertNotNull(result);
-        assertEquals(fifthProduct.id, result.product.id);
+        assertEquals(fifthProduct.id, result.product().id());
     }
 
     @Test

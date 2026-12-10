@@ -1,51 +1,46 @@
 package com.fulfilment.application.monolith.stores;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import org.jboss.logging.Logger;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 @ApplicationScoped
 public class LegacyStoreManagerGateway {
 
-  public void createStoreOnLegacySystem(Store store) {
-    // just to emulate as this would send this to a legacy system, let's write a temp file with the
-    writeToFile(store);
+  private static final Logger LOG = Logger.getLogger(LegacyStoreManagerGateway.class);
+
+  public void createStoreOnLegacySystem(StoreSnapshot store) {
+    writeToFile("CREATE", store);
   }
 
-  public void updateStoreOnLegacySystem(Store store) {
-    // just to emulate as this would send this to a legacy system, let's write a temp file with the
-    writeToFile(store);
+  public void updateStoreOnLegacySystem(StoreSnapshot store) {
+    writeToFile("UPDATE", store);
   }
 
-  private void writeToFile(Store store) {
+  public void deleteStoreOnLegacySystem(StoreSnapshot store) {
+    writeToFile("DELETE", store);
+  }
+
+  private void writeToFile(String operation, StoreSnapshot store) {
+    String safePrefix = (store.name() == null ? "store" : store.name())
+            .replaceAll("[^A-Za-z0-9._-]", "_");
+    while (safePrefix.length() < 3) safePrefix += "_";
+
     try {
-      // Step 1: Create a temporary file
-      Path tempFile;
-
-      tempFile = Files.createTempFile(store.name, ".txt");
-
-      System.out.println("Temporary file created at: " + tempFile.toString());
-
-      // Step 2: Write data to the temporary file
-      String content =
-          "Store created. [ name ="
-              + store.name
-              + " ] [ items on stock ="
-              + store.quantityProductsInStock
-              + "]";
-      Files.write(tempFile, content.getBytes());
-      System.out.println("Data written to temporary file.");
-
-      // Step 3: Optionally, read the data back to verify
-      String readContent = new String(Files.readAllBytes(tempFile));
-      System.out.println("Data read from temporary file: " + readContent);
-
-      // Step 4: Delete the temporary file when done
-      Files.delete(tempFile);
-      System.out.println("Temporary file deleted.");
-
-    } catch (Exception e) {
-      e.printStackTrace();
+      Path tempFile = Files.createTempFile(safePrefix, ".txt");
+      String content = operation + " store. [id=" + store.id()
+              + "] [name=" + store.name()
+              + "] [items in stock=" + store.quantityProductsInStock() + "]";
+      Files.writeString(tempFile, content, StandardCharsets.UTF_8);
+      LOG.infof("Legacy store operation %s completed for store %s", operation, store.id());
+      Files.deleteIfExists(tempFile);
+    } catch (IOException exception) {
+      throw new IllegalStateException(
+              "Could not synchronize store " + store.id() + " with legacy system", exception);
     }
   }
 }

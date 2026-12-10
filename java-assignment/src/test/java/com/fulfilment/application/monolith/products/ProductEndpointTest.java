@@ -14,7 +14,7 @@ public class ProductEndpointTest {
   public void testCrudProduct() {
     final String name = "LIST-" + System.nanoTime();
     String body = "{\"name\":\"" + name + "\",\"stock\":1}";
-    Long id = given().contentType("application/json").body(body).when().post("product")
+    long id = given().contentType("application/json").body(body).when().post("product")
             .then().statusCode(201).extract().jsonPath().getLong("id");
     given().when().get("product").then().statusCode(200).body(containsString(name));
     given().when().delete("product/" + id).then().statusCode(204);
@@ -25,7 +25,7 @@ public class ProductEndpointTest {
   public void testCreateReadAndUpdateProduct() {
     String name = "TEST-" + System.nanoTime();
     String createBody = "{\"name\":\"" + name + "\",\"description\":\"initial\",\"price\":12.50,\"stock\":4}";
-    Long id = given().contentType("application/json").body(createBody).when().post("product")
+    long id = given().contentType("application/json").body(createBody).when().post("product")
             .then().statusCode(201).extract().jsonPath().getLong("id");
 
     given().when().get("product/" + id).then().statusCode(200).body("name", containsString(name));
