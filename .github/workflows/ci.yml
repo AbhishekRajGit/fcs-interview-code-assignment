@@ -27,6 +27,7 @@ jobs:
 
       - name: Configure Testcontainers Docker API
         run: |
+          mkdir -p ~/.docker
           echo "api.version=1.44" >> ~/.docker-java.properties
 
       - name: Run Maven tests and JaCoCo coverage
@@ -34,3 +35,21 @@ jobs:
         run: |
           chmod +x mvnw
           ./mvnw clean verify
+
+      - name: Upload JaCoCo Coverage Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-coverage-report
+          path: java-assignment/target/site/jacoco/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maven-test-reports
+          path: java-assignment/target/surefire-reports/
+          if-no-files-found: warn
+          retention-days: 14
